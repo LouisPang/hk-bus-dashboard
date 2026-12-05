@@ -70,9 +70,25 @@ export async function fetchWithCache(url) {
 }
 
 export async function fetchJson(url, options = {}) {
-  const response = await fetch(url, { ...options, cache: 'no-store' });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  const { timeoutMs = 8000, ...fetchOptions } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      ...fetchOptions,
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error(`Request timeout (${timeoutMs}ms)`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ── Provider live status UI ──
@@ -125,10 +141,15 @@ export function markProviderError(provider, error) {
   logDebug(`[ERROR] ${provider} API failed: ${msg}`);
 }
 
-export async function fetchProviderJson(url, provider) {
+export async function fetchProviderJson(url, provider, timeoutMs = 8000) {
   markProviderAttempt(provider);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { cache: 'no-store' });
+    const response = await fetch(url, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const text = await response.text();
     let json;
@@ -140,8 +161,14 @@ export async function fetchProviderJson(url, provider) {
     markProviderSuccess(provider);
     return json;
   } catch (err) {
-    markProviderError(provider, err);
-    throw err;
+    const wrapped =
+      err?.name === 'AbortError'
+        ? new Error(`Request timeout (${timeoutMs}ms)`)
+        : err;
+    markProviderError(provider, wrapped);
+    throw wrapped;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -22,7 +22,7 @@ import {
   logDebug
 } from './config.js';
 
-import { fetchJson, fetchWithCache } from './api.js';
+import { fetchJson } from './api.js';
 
 // ── Shared mutable state ──
 export let savedRoutes = [];
@@ -36,6 +36,7 @@ export let ctbStopInventoryFetchedAt = 0;
 let ctbRouteStopLoadPromise = null;
 let ctbStopLoadPromise = null;
 let staticDataLoadPromise = null;
+let backgroundHydrationPromise = null;
 
 export { logDebug };
 
@@ -209,7 +210,7 @@ export async function getOrFetchRouteDB() {
   return routeDb;
 }
 
-export async function fetchCtbRouteStops(route) {
+export async function fetchCtbRouteStops(route, { skipStorage = false } = {}) {
   const routeKey = String(route || '').trim().toUpperCase();
   if (!routeKey) return [];
 
@@ -217,32 +218,42 @@ export async function fetchCtbRouteStops(route) {
   if (routeDb.ctb[routeKey]?.length) return routeDb.ctb[routeKey];
 
   const results = [];
-  for (const direction of ['inbound', 'outbound']) {
-    try {
-      const url = `https://rt.data.gov.hk/v2/transport/citybus/route-stop/CTB/${encodeURIComponent(routeKey)}/${direction}`;
-      const json = await fetchWithCache(url);
-      extractData(json).forEach((item) => {
-        if (!item?.route || !item?.stop) return;
-        results.push({
-          route: String(item.route).toUpperCase(),
-          stopId: String(item.stop).padStart(6, '0'),
-          seq: parseInt(item.seq, 10) || 0,
-          dir: normalizeDirection(item.dir),
-          serviceType: 1,
-          provider: 'ctb',
-          providerCode: 'CTB'
-        });
+  const dirPayloads = await Promise.all(
+    ['inbound', 'outbound'].map(async (direction) => {
+      try {
+        const url = `https://rt.data.gov.hk/v2/transport/citybus/route-stop/CTB/${encodeURIComponent(routeKey)}/${direction}`;
+        return await fetchJson(url, { timeoutMs: 8000 });
+      } catch (e) {
+        return null;
+      }
+    })
+  );
+
+  dirPayloads.forEach((json) => {
+    if (!json) return;
+    extractData(json).forEach((item) => {
+      if (!item?.route || !item?.stop) return;
+      results.push({
+        route: String(item.route).toUpperCase(),
+        stopId: String(item.stop).padStart(6, '0'),
+        seq: parseInt(item.seq, 10) || 0,
+        dir: normalizeDirection(item.dir),
+        serviceType: 1,
+        provider: 'ctb',
+        providerCode: 'CTB'
       });
-    } catch (e) {}
-  }
+    });
+  });
 
   routeDb.ctb[routeKey] = results;
-  try {
-    localStorage.setItem(
-      ROUTE_DB_KEY,
-      JSON.stringify({ timestamp: Date.now(), data: routeDb })
-    );
-  } catch (e) {}
+  if (!skipStorage) {
+    try {
+      localStorage.setItem(
+        ROUTE_DB_KEY,
+        JSON.stringify({ timestamp: Date.now(), data: routeDb })
+      );
+    } catch (e) {}
+  }
   return results;
 }
 
@@ -274,8 +285,9 @@ export async function loadCtbRouteStopDatabase(force = false) {
       }
     } catch (e) {}
 
-    const routeJson = await fetchWithCache(
-      'https://rt.data.gov.hk/v2/transport/citybus/route/CTB'
+    const routeJson = await fetchJson(
+      'https://rt.data.gov.hk/v2/transport/citybus/route/CTB',
+      { timeoutMs: 10000 }
     );
     const routeRows = extractData(routeJson);
     const routes = [
@@ -291,11 +303,11 @@ export async function loadCtbRouteStopDatabase(force = false) {
       while (true) {
         const i = nextIndex.value++;
         if (i >= routes.length) return;
-        await fetchCtbRouteStops(routes[i]);
+        await fetchCtbRouteStops(routes[i], { skipStorage: true });
       }
     };
     await Promise.all(
-      Array.from({ length: Math.min(6, routes.length) }, worker)
+      Array.from({ length: Math.min(10, routes.length) }, worker)
     );
 
     ctbRouteStopLastLoadedAt = Date.now();
@@ -322,7 +334,9 @@ export async function loadCtbRouteStopDatabase(force = false) {
 
 export async function fetchKmbStops() {
   try {
-    const json = await fetchJson(`${getProviderApiBase('kmb')}/stop`);
+    const json = await fetchJson(`${getProviderApiBase('kmb')}/stop`, {
+      timeoutMs: 15000
+    });
     return extractData(json).map((stop) => ({
       ...stop,
       provider: normalizeProvider(stop.co)
@@ -365,7 +379,8 @@ export async function fetchCtbStops(force = false) {
           const stopId = uniqueStopIds[index];
           try {
             const json = await fetchJson(
-              `https://rt.data.gov.hk/v2/transport/citybus/stop/${encodeURIComponent(stopId)}`
+              `https://rt.data.gov.hk/v2/transport/citybus/stop/${encodeURIComponent(stopId)}`,
+              { timeoutMs: 6000 }
             );
             const item =
               json?.data && !Array.isArray(json.data)
@@ -383,7 +398,7 @@ export async function fetchCtbStops(force = false) {
       };
 
       await Promise.all(
-        Array.from({ length: Math.min(8, uniqueStopIds.length) }, worker)
+        Array.from({ length: Math.min(16, uniqueStopIds.length) }, worker)
       );
       const byStop = new Map(
         results.map((stop) => [String(stop.stop).padStart(6, '0'), stop])
@@ -421,7 +436,7 @@ function openStaticDb() {
   });
 }
 
-async function readStaticSnapshot() {
+async function readStaticSnapshot({ allowExpired = false } = {}) {
   try {
     const db = await openStaticDb();
     const snapshot = await new Promise((resolve, reject) => {
@@ -431,11 +446,13 @@ async function readStaticSnapshot() {
       req.onerror = () => reject(req.error);
     });
     db.close();
-    if (
-      snapshot?.fetchedAt &&
-      Date.now() - snapshot.fetchedAt < STATIC_SNAPSHOT_TTL
-    )
-      return snapshot;
+    if (!snapshot || !Array.isArray(snapshot.allStops) || !snapshot.allStops.length) {
+      return null;
+    }
+    const isFresh =
+      snapshot.fetchedAt &&
+      Date.now() - snapshot.fetchedAt < STATIC_SNAPSHOT_TTL;
+    if (allowExpired || isFresh) return snapshot;
   } catch (e) {}
   return null;
 }
@@ -457,8 +474,10 @@ async function writeStaticSnapshot(snapshot) {
 }
 
 export function applyStaticSnapshot(snapshot) {
-  if (!snapshot?.routeDb) return false;
-  allStops = Array.isArray(snapshot.allStops) ? snapshot.allStops : [];
+  if (!snapshot || !Array.isArray(snapshot.allStops) || snapshot.allStops.length === 0) {
+    return false;
+  }
+  allStops = snapshot.allStops;
   routeDb = snapshot.routeDb || { kmb: {}, lwb: {}, ctb: {} };
   buildStopMetaMap();
   ctbRouteStopLastLoadedAt = snapshot.fetchedAt || Date.now();
@@ -466,28 +485,59 @@ export function applyStaticSnapshot(snapshot) {
   return true;
 }
 
-export async function loadUnifiedStaticData(force = false) {
-  if (!force && staticDataLoadPromise) return staticDataLoadPromise;
-
-  staticDataLoadPromise = (async () => {
-    if (!force) {
-      const cached = await readStaticSnapshot();
-      if (cached && applyStaticSnapshot(cached)) return true;
+function mergeStopsIntoAllStops(newStops) {
+  if (!Array.isArray(newStops) || newStops.length === 0) return 0;
+  const seen = new Set(
+    allStops.map((stop) => getStopKey(stop.stop, stop.provider || stop.co))
+  );
+  let added = 0;
+  newStops.forEach((stop) => {
+    const id = stop?.stop || stop?.stop_id;
+    if (!id) return;
+    const key = getStopKey(id, stop.provider || stop.co);
+    if (!seen.has(key)) {
+      allStops.push(stop);
+      seen.add(key);
+      added++;
     }
+  });
+  if (added > 0) buildStopMetaMap();
+  return added;
+}
 
+function hydrateFullStaticDataInBackground({ fetchKmb = false } = {}) {
+  if (backgroundHydrationPromise) return backgroundHydrationPromise;
+
+  backgroundHydrationPromise = (async () => {
     try {
-      allStops = await fetchKmbStops();
-      routeDb = { kmb: {}, lwb: {}, ctb: {} };
+      logDebug('Background static data hydration started...');
+      if (fetchKmb) {
+        const kmbStops = await fetchKmbStops();
+        if (kmbStops.length) {
+          if (allStops.length === 0) {
+            allStops = kmbStops;
+            buildStopMetaMap();
+          } else {
+            mergeStopsIntoAllStops(kmbStops);
+          }
+        }
+      }
+
+      if (!routeDb) routeDb = { kmb: {}, lwb: {}, ctb: {} };
       try {
         const json = await fetchJson(
-          `${getProviderApiBase('kmb')}/route-stop`
+          `${getProviderApiBase('kmb')}/route-stop`,
+          { timeoutMs: 15000 }
         );
+        const nextKmb = {};
+        const nextLwb = {};
         extractData(json).forEach((item) => {
           if (!item?.route || !item?.stop) return;
           const provider = normalizeProvider(item.co);
+          const target = provider === 'lwb' ? nextLwb : nextKmb;
           const route = String(item.route).toUpperCase();
-          if (!routeDb[provider][route]) routeDb[provider][route] = [];
-          routeDb[provider][route].push({
+          if (!target[route]) target[route] = [];
+          target[route].push({
             route,
             stopId: String(item.stop),
             seq: parseInt(item.seq, 10) || 0,
@@ -497,43 +547,96 @@ export async function loadUnifiedStaticData(force = false) {
             providerCode: getProvider(provider).code
           });
         });
+        routeDb.kmb = nextKmb;
+        routeDb.lwb = nextLwb;
       } catch (e) {}
 
-      await loadCtbRouteStopDatabase(true);
-      const ctbStops = await fetchCtbStops(true);
+      try {
+        await loadCtbRouteStopDatabase(true);
+      } catch (e) {}
 
-      if (ctbStops.length) {
-        const seen = new Set(
-          allStops.map((stop) => getStopKey(stop.stop, stop.provider))
-        );
-        ctbStops.forEach((stop) => {
-          const key = getStopKey(stop.stop, stop.provider);
-          if (!seen.has(key)) {
-            allStops.push(stop);
-            seen.add(key);
-          }
+      const ctbStops = await fetchCtbStops(true);
+      const addedCtb = mergeStopsIntoAllStops(ctbStops);
+
+      if (allStops.length > 0) {
+        const fetchedAt = Date.now();
+        await writeStaticSnapshot({
+          key: STATIC_SNAPSHOT_KEY,
+          fetchedAt,
+          hasCtbStops: ctbStops.length > 0,
+          allStops,
+          routeDb
         });
+        try {
+          localStorage.setItem(
+            ROUTE_DB_KEY,
+            JSON.stringify({ timestamp: fetchedAt, data: routeDb })
+          );
+        } catch (e) {}
+        ctbRouteStopLastLoadedAt = fetchedAt;
       }
 
-      buildStopMetaMap();
-      const fetchedAt = Date.now();
-      await writeStaticSnapshot({
-        key: STATIC_SNAPSHOT_KEY,
-        fetchedAt,
-        allStops,
-        routeDb
-      });
-      try {
-        localStorage.setItem(
-          ROUTE_DB_KEY,
-          JSON.stringify({ timestamp: fetchedAt, data: routeDb })
+      logDebug(
+        `Background hydration complete: ${allStops.length} total stops (+${addedCtb} CTB).`
+      );
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('hkbus:stops-updated', {
+            detail: { totalStops: allStops.length, addedCtb }
+          })
         );
-      } catch (e) {}
-      ctbRouteStopLastLoadedAt = fetchedAt;
+      }
       return true;
     } catch (error) {
       return false;
+    } finally {
+      backgroundHydrationPromise = null;
     }
+  })();
+
+  return backgroundHydrationPromise;
+}
+
+export async function loadUnifiedStaticData(force = false) {
+  if (!force && staticDataLoadPromise) return staticDataLoadPromise;
+
+  staticDataLoadPromise = (async () => {
+    if (!force) {
+      const cached = await readStaticSnapshot({ allowExpired: true });
+      if (cached && applyStaticSnapshot(cached)) {
+        const isStale =
+          !cached.fetchedAt ||
+          Date.now() - cached.fetchedAt >= STATIC_SNAPSHOT_TTL;
+        if (isStale || cached.hasCtbStops === false) {
+          hydrateFullStaticDataInBackground({ fetchKmb: isStale });
+        }
+        return true;
+      }
+    } else {
+      return await hydrateFullStaticDataInBackground({ fetchKmb: true });
+    }
+
+    // Cold start: fetch KMB stops first (single fast request) so nearby stops
+    // render immediately, while CTB route-stops & stops hydrate in background.
+    try {
+      const kmbStops = await fetchKmbStops();
+      if (kmbStops.length > 0) {
+        allStops = kmbStops;
+        if (!routeDb) routeDb = { kmb: {}, lwb: {}, ctb: {} };
+        buildStopMetaMap();
+        writeStaticSnapshot({
+          key: STATIC_SNAPSHOT_KEY,
+          fetchedAt: Date.now(),
+          hasCtbStops: false,
+          allStops,
+          routeDb
+        });
+        hydrateFullStaticDataInBackground({ fetchKmb: false });
+        return true;
+      }
+    } catch (error) {}
+
+    return await hydrateFullStaticDataInBackground({ fetchKmb: true });
   })();
 
   try {
@@ -546,11 +649,8 @@ export async function loadUnifiedStaticData(force = false) {
 export async function initStops() {
   const loaded = await loadUnifiedStaticData(false);
   if (!loaded && allStops.length === 0) {
-    const [kmbStops, ctbStops] = await Promise.all([
-      fetchKmbStops(),
-      fetchCtbStops(false)
-    ]);
-    allStops = [...kmbStops, ...ctbStops];
+    const kmbStops = await fetchKmbStops();
+    allStops = [...kmbStops];
   }
   buildStopMetaMap();
 }

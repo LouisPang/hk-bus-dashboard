@@ -71,6 +71,14 @@ let currentPsr = '';
 let currentMode = 'nearby';
 let etaPollTimer = null;
 let etaRefreshGeneration = 0;
+let rainInitialized = false;
+
+function ensureRainInitialized() {
+  if (rainInitialized) return;
+  rainInitialized = true;
+  initRainMap();
+  fetchAndRenderRain();
+}
 
 // ── Meta / clock ──
 
@@ -155,7 +163,11 @@ function updateRainMapVisibility() {
   if (currentMode === 'daily') {
     rainPanel.classList.remove('hidden');
     setTimeout(() => {
-      if (!getRainMap()) initRainMap();
+      if (!rainInitialized) {
+        ensureRainInitialized();
+      } else if (!getRainMap()) {
+        initRainMap();
+      }
       fitRainMapToHK();
       updateRainUserMarker();
       refreshRainHeatmap();
@@ -179,6 +191,7 @@ function updateDebugPanelVisibility() {
   if (currentMode === 'debug') {
     debugEl.classList.remove('hidden');
     etaEl.style.display = 'none';
+    ensureRainInitialized();
     updateDebugPanel();
   } else {
     debugEl.classList.add('hidden');
@@ -450,11 +463,11 @@ function requestLocation() {
   );
 }
 
-async function initNearbyStops() {
+async function initNearbyStops(stopsPromise = null) {
   // No geolocation support — load stops then fall back to preset
   if (!('geolocation' in navigator)) {
     usePresetMongKokLocation('browser does not support geolocation');
-    if (allStops.length === 0) await initStops();
+    if (allStops.length === 0) await (stopsPromise || initStops());
     onLocationSuccess(
       {
         coords: {
@@ -467,8 +480,16 @@ async function initNearbyStops() {
     return;
   }
 
-  // Fire the geolocation request IMMEDIATELY so the browser permission
-  // prompt appears right away, while stop data loads in parallel.
+  if (latestEtaResults.length === 0) {
+    const container = document.getElementById('eta-container');
+    if (container) {
+      container.innerHTML =
+        '<div class="status-msg">正在取得位置及附近站點...</div>';
+    }
+  }
+
+  // Fire a fast geolocation request (accepts recent cached / network fix)
+  // while stop data loads in parallel, so initial render isn't blocked on GPS.
   const geoPromise = new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ pos, source: 'device' }),
@@ -482,18 +503,55 @@ async function initNearbyStops() {
           },
           source: 'preset-mong-kok'
         }),
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: false, timeout: 3500, maximumAge: 60000 }
     );
   });
 
-  if (allStops.length === 0) {
-    // Loads stops + waits for location simultaneously
-    const [{ pos, source }] = await Promise.all([geoPromise, initStops()]);
-    onLocationSuccess(pos, source);
-  } else {
-    const { pos, source } = await geoPromise;
-    onLocationSuccess(pos, source);
+  const activeStopsPromise =
+    allStops.length === 0 ? stopsPromise || initStops() : Promise.resolve();
+  const [{ pos, source }] = await Promise.all([
+    geoPromise,
+    activeStopsPromise
+  ]);
+  onLocationSuccess(pos, source);
+
+  // Refine coarse network location in background without blocking initial ETA load
+  if (source === 'device' && (pos?.coords?.accuracy ?? Infinity) > 150) {
+    navigator.geolocation.getCurrentPosition(
+      (refinedPos) => {
+        if (currentMode !== 'nearby' || !userLocation) return;
+        const movedKm = getDistanceKm(
+          userLocation.lat,
+          userLocation.lng,
+          refinedPos.coords.latitude,
+          refinedPos.coords.longitude
+        );
+        if (movedKm > 0.05) {
+          onLocationSuccess(refinedPos, 'device');
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+    );
   }
+}
+
+function findNearbyStopEntries(lat, lng) {
+  return allStops
+    .map((stop) => {
+      const sLat = parseFloat(stop.lat);
+      const sLng = parseFloat(stop.long);
+      if (!Number.isFinite(sLat) || !Number.isFinite(sLng)) return null;
+      const dist = getDistanceKm(lat, lng, sLat, sLng);
+      if (dist > 0.3) return null;
+      return {
+        stopId: stop.stop,
+        provider: stop.provider || 'kmb',
+        stopDistance: dist
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.stopDistance - b.stopDistance);
 }
 
 function onLocationSuccess(position, source = 'device') {
@@ -501,17 +559,7 @@ function onLocationSuccess(position, source = 'device') {
   const userLong = position.coords.longitude;
   applyLocation(userLat, userLong, source);
 
-  const nearbyStops = allStops.filter((stop) => {
-    const lat = parseFloat(stop.lat);
-    const lng = parseFloat(stop.long);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-    return getDistanceKm(userLat, userLong, lat, lng) <= 0.3;
-  });
-
-  nearbyStopIds = nearbyStops.map((stop) => ({
-    stopId: stop.stop,
-    provider: stop.provider || 'kmb'
-  }));
+  nearbyStopIds = findNearbyStopEntries(userLat, userLong);
   activeStopIds = nearbyStopIds.slice();
 
   if (activeStopIds.length === 0) {
@@ -519,6 +567,14 @@ function onLocationSuccess(position, source = 'device') {
       '<div class="status-msg">300公尺範圍內沒有巴士站。</div>';
     updateMetaText('沒有附近站點');
     return;
+  }
+
+  if (latestEtaResults.length === 0) {
+    const container = document.getElementById('eta-container');
+    if (container) {
+      container.innerHTML =
+        '<div class="status-msg">正在載入附近巴士 ETA...</div>';
+    }
   }
 
   updateMetaText(
@@ -749,49 +805,104 @@ async function fetchEtas(generation = etaRefreshGeneration) {
   } else {
     const stopTasks = [
       ...new Map(
-        activeStopIds.map((item) => [
-          `${normalizeProvider(item.provider)}|${item.stopId}`,
-          { ...item, normProvider: normalizeProvider(item.provider) }
-        ])
+        activeStopIds.map((item) => {
+          const normProvider = normalizeProvider(item.provider);
+          let stopDistance = item.stopDistance;
+          if (!Number.isFinite(stopDistance) && userLocation) {
+            const info = getStopInfo(item.stopId, normProvider);
+            if (info) {
+              stopDistance = getDistanceKm(
+                userLocation.lat,
+                userLocation.lng,
+                parseFloat(info.lat),
+                parseFloat(info.long)
+              );
+            }
+          }
+          return [
+            `${normProvider}|${item.stopId}`,
+            {
+              ...item,
+              normProvider,
+              stopDistance: Number.isFinite(stopDistance)
+                ? stopDistance
+                : Infinity
+            }
+          ];
+        })
       ).values()
-    ];
+    ].sort((a, b) => a.stopDistance - b.stopDistance);
 
-    const responses = await Promise.all(
-      stopTasks.map(async (task) => {
-        try {
-          const json =
-            task.normProvider === 'ctb'
-              ? await fetchCtbStopEta(task.stopId)
-              : await fetchKmbStopEta(task.stopId);
+    const isInitialLoad = latestEtaResults.length === 0;
+    let progressiveTimer = null;
 
-          return { task, json, items: extractDataSafe(json) };
-        } catch (error) {
-          return { task, json: null, items: [] };
+    const buildRouteSnapshot = () =>
+      Object.values(routeMap)
+        .filter((r) => !(r.route === '---' && r.etas.length === 0))
+        .map((r) => ({
+          ...r,
+          etas: r.etas.slice().sort((a, b) => a.minutes - b.minutes)
+        }));
+
+    const scheduleProgressiveRender = () => {
+      if (!isInitialLoad || generation !== etaRefreshGeneration) return;
+      if (progressiveTimer) return;
+      progressiveTimer = setTimeout(() => {
+        progressiveTimer = null;
+        if (generation !== etaRefreshGeneration) return;
+        const partial = buildRouteSnapshot();
+        if (partial.length > 0) {
+          renderEtas(partial, new Set(generatedTimestamps));
         }
-      })
-    );
+      }, 120);
+    };
 
-    responses.forEach(({ task, json, items }) => {
-      if (json?.generated_timestamp)
-        generatedTimestamps.add(json.generated_timestamp);
+    try {
+      await Promise.all(
+        stopTasks.map(async (task) => {
+          let json = null;
+          let items = [];
+          try {
+            json =
+              task.normProvider === 'ctb'
+                ? await fetchCtbStopEta(task.stopId)
+                : await fetchKmbStopEta(task.stopId);
+            items = extractDataSafe(json);
+          } catch (error) {
+            return;
+          }
 
-      ensureStopInMap(routeMap, {
-        stopId: task.stopId,
-        provider: task.normProvider,
-        generatedTimestamp: json?.generated_timestamp || ''
-      });
+          if (generation !== etaRefreshGeneration) return;
 
-      items.forEach((rawItem) => {
-        const item = normalizeEtaItem(rawItem, {
-          provider: task.normProvider,
-          stopId: task.stopId,
-          generatedTimestamp: json?.generated_timestamp || ''
-        });
+          if (json?.generated_timestamp)
+            generatedTimestamps.add(json.generated_timestamp);
 
-        if (normalizeProvider(item.provider) !== task.normProvider) return;
-        addEtaRecord(routeMap, item, now);
-      });
-    });
+          ensureStopInMap(routeMap, {
+            stopId: task.stopId,
+            provider: task.normProvider,
+            generatedTimestamp: json?.generated_timestamp || ''
+          });
+
+          items.forEach((rawItem) => {
+            const item = normalizeEtaItem(rawItem, {
+              provider: task.normProvider,
+              stopId: task.stopId,
+              generatedTimestamp: json?.generated_timestamp || ''
+            });
+
+            if (normalizeProvider(item.provider) !== task.normProvider) return;
+            addEtaRecord(routeMap, item, now);
+          });
+
+          scheduleProgressiveRender();
+        })
+      );
+    } finally {
+      if (progressiveTimer) {
+        clearTimeout(progressiveTimer);
+        progressiveTimer = null;
+      }
+    }
   }
 
   const groupedList = Object.values(routeMap)
@@ -812,6 +923,7 @@ async function fetchEtas(generation = etaRefreshGeneration) {
     ...new Set(groupedList.map((item) => item.provider))
   ]);
   if (currentMode === 'debug') updateDebugPanel();
+  if (!rainInitialized) setTimeout(ensureRainInitialized, 250);
 }
 
 function renderEtas(routes, generatedTimestamps = new Set()) {
@@ -1082,8 +1194,48 @@ async function initDashboard() {
 
   // nearby mode: initNearbyStops fires geolocation immediately and awaits
   // stopsPromise in parallel, so the permission prompt appears right away.
-  await initNearbyStops();
+  await initNearbyStops(stopsPromise);
 }
+
+window.addEventListener('hkbus:stops-updated', () => {
+  if (currentMode === 'nearby' && userLocation) {
+    const prevKeys = new Set(
+      nearbyStopIds.map((s) => `${normalizeProvider(s.provider)}|${s.stopId}`)
+    );
+    const updatedNearby = findNearbyStopEntries(
+      userLocation.lat,
+      userLocation.lng
+    );
+    const hasNewStops = updatedNearby.some(
+      (s) => !prevKeys.has(`${normalizeProvider(s.provider)}|${s.stopId}`)
+    );
+    nearbyStopIds = updatedNearby;
+    activeStopIds = nearbyStopIds.slice();
+    if (hasNewStops && activeStopIds.length > 0) {
+      updateMetaText(
+        locationSource === 'preset-mong-kok'
+          ? '旺角測試位置 (約300m)'
+          : '附近站點 (約300m)'
+      );
+      startEtaLoop();
+    }
+  } else if (currentMode === 'daily' && latestEtaResults.length > 0) {
+    latestEtaResults.forEach((r) => {
+      const stopName = getStopName(r.stopId, r.provider);
+      const stopInfo = getStopInfo(r.stopId, r.provider);
+      if (stopName) r.stopName = stopName;
+      if (userLocation && stopInfo) {
+        r.stopDistance = getDistanceKm(
+          userLocation.lat,
+          userLocation.lng,
+          parseFloat(stopInfo.lat),
+          parseFloat(stopInfo.long)
+        );
+      }
+    });
+    renderEtas(latestEtaResults, latestGeneratedTimestamps);
+  }
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopEtaLoop();
@@ -1097,8 +1249,8 @@ initDashboard();
 refreshWeather();
 setInterval(refreshWeather, 600000);
 
-setTimeout(() => {
-  initRainMap();
-  fetchAndRenderRain();
-}, 800);
-setInterval(fetchAndRenderRain, 12 * 60 * 1000);
+// Fallback so rain data still initializes if no nearby stops exist
+setTimeout(ensureRainInitialized, 4000);
+setInterval(() => {
+  if (rainInitialized) fetchAndRenderRain();
+}, 12 * 60 * 1000);
