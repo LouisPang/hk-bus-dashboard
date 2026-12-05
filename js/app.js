@@ -451,10 +451,10 @@ function requestLocation() {
 }
 
 async function initNearbyStops() {
-  if (allStops.length === 0) await initStops();
-
+  // No geolocation support — load stops then fall back to preset
   if (!('geolocation' in navigator)) {
     usePresetMongKokLocation('browser does not support geolocation');
+    if (allStops.length === 0) await initStops();
     onLocationSuccess(
       {
         coords: {
@@ -467,11 +467,33 @@ async function initNearbyStops() {
     return;
   }
 
-  navigator.geolocation.getCurrentPosition(
-    onLocationSuccess,
-    onLocationError,
-    { enableHighAccuracy: true, timeout: 10000 }
-  );
+  // Fire the geolocation request IMMEDIATELY so the browser permission
+  // prompt appears right away, while stop data loads in parallel.
+  const geoPromise = new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ pos, source: 'device' }),
+      () =>
+        resolve({
+          pos: {
+            coords: {
+              latitude: PRESET_TEST_LOCATION.lat,
+              longitude: PRESET_TEST_LOCATION.lng
+            }
+          },
+          source: 'preset-mong-kok'
+        }),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  });
+
+  if (allStops.length === 0) {
+    // Loads stops + waits for location simultaneously
+    const [{ pos, source }] = await Promise.all([geoPromise, initStops()]);
+    onLocationSuccess(pos, source);
+  } else {
+    const { pos, source } = await geoPromise;
+    onLocationSuccess(pos, source);
+  }
 }
 
 function onLocationSuccess(position, source = 'device') {
@@ -1030,10 +1052,13 @@ async function initDashboard() {
   if (etaContainerEl)
     etaContainerEl.classList.toggle('daily-columns', currentMode === 'daily');
 
-  await initStops();
-  requestLocation();
+  // Start loading static stop data immediately in the background.
+  // For daily mode we must await it before building activeStopIds;
+  // for nearby mode initNearbyStops() will await it in parallel with geo.
+  const stopsPromise = initStops();
 
   if (currentMode === 'daily') {
+    await stopsPromise;
     if (savedRoutes.length > 0) {
       activeStopIds = [
         ...new Set(
@@ -1055,6 +1080,8 @@ async function initDashboard() {
     return;
   }
 
+  // nearby mode: initNearbyStops fires geolocation immediately and awaits
+  // stopsPromise in parallel, so the permission prompt appears right away.
   await initNearbyStops();
 }
 
