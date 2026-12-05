@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>婆婆巴士及天氣板</title>
+  <link rel="stylesheet" href="css/grandma.css" />
+</head>
+<body>
+  <div class="page-wrap">
+    <header class="top-header">
+      <div class="header-left">
+        <h1 class="page-title">婆婆出門資訊板</h1>
+        <div class="date-row">
+          <span id="grandma-place" class="place-badge">屋企附近</span>
+          <span id="grandma-date" class="date-text">載入日期中...</span>
+        </div>
+      </div>
+      <div class="header-right">
+        <div id="grandma-clock" class="big-clock">--:--</div>
+        <button id="refresh-btn" class="refresh-btn" type="button">立即更新</button>
+        <div id="last-refresh-text" class="refresh-meta">最後更新：--:--</div>
+      </div>
+    </header>
+
+    <section class="panel weather-panel" aria-label="天氣資訊">
+      <div class="panel-header">今日天氣</div>
+      <div class="panel-body">
+        <div id="weather-main" class="weather-main">天氣資料載入中...</div>
+        <div id="weather-warning" class="weather-warning hidden"></div>
+        <div id="weather-advice" class="weather-advice"></div>
+      </div>
+    </section>
+
+    <section class="panel notes-panel" aria-label="家人留言">
+      <div class="panel-header">
+        <span>家人留言</span>
+        <span id="notes-status" class="panel-header-meta">載入中...</span>
+      </div>
+      <div id="notes-list" class="panel-body">
+        <div class="empty-msg">正在讀取留言...</div>
+      </div>
+    </section>
+
+    <section class="panel bus-panel" aria-label="巴士到站時間">
+      <div class="panel-header">
+        <span>巴士到站時間</span>
+        <span id="bus-status" class="panel-header-meta">每 45 秒自動更新</span>
+      </div>
+      <div id="bus-list" class="panel-body">
+        <div class="empty-msg">正在載入巴士到站時間...</div>
+      </div>
+    </section>
+
+    <footer class="page-footer">
+      <a href="note.html" class="footer-link">家人留言管理 / 設定路線</a>
+      <span class="footer-sep">·</span>
+      <a href="index.html" class="footer-link">返回一般版</a>
+    </footer>
+  </div>
+
+  <script src="js/grandma.js"></script>
+</body>
+</html>

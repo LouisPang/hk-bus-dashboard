@@ -1,0 +1,331 @@
+/* High-contrast Black-on-White E-Ink & Legacy Tablet Stylesheet */
+/* Zero animations, transitions, shadows, or CSS Grid dependencies. */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background-color: #ffffff;
+  color: #000000;
+  font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", Arial, sans-serif;
+  font-size: 20px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.page-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+/* ── Header ── */
+
+.top-header {
+  border-bottom: 4px solid #000000;
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+
+.header-left {
+  float: left;
+  width: 60%;
+}
+
+.header-right {
+  float: right;
+  width: 38%;
+  text-align: right;
+}
+
+.page-title {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+
+.date-row {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.place-badge {
+  display: inline-block;
+  border: 2px solid #000000;
+  padding: 2px 10px;
+  margin-right: 8px;
+  font-weight: 800;
+}
+
+.date-text {
+  display: inline-block;
+}
+
+.big-clock {
+  font-size: 48px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 1px;
+}
+
+.refresh-btn {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 10px 20px;
+  min-height: 50px;
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffffff;
+  background-color: #000000;
+  border: 3px solid #000000;
+  cursor: pointer;
+}
+
+.refresh-btn:active {
+  color: #000000;
+  background-color: #ffffff;
+}
+
+.refresh-meta {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* ── Panels ── */
+
+.panel {
+  border: 3px solid #000000;
+  background-color: #ffffff;
+  margin-bottom: 18px;
+}
+
+.panel-header {
+  background-color: #000000;
+  color: #ffffff;
+  padding: 10px 14px;
+  font-size: 24px;
+  font-weight: 800;
+  overflow: hidden;
+}
+
+.panel-header-meta {
+  float: right;
+  font-size: 18px;
+  font-weight: 600;
+  padding-top: 3px;
+}
+
+.panel-body {
+  padding: 14px;
+}
+
+/* ── Weather ── */
+
+.weather-main {
+  font-size: 26px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.weather-warning {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 3px solid #000000;
+  background-color: #000000;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.weather-advice {
+  font-size: 21px;
+  font-weight: 600;
+}
+
+/* ── Family Notes ── */
+
+.note-item {
+  border: 2px solid #000000;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.note-item:last-child {
+  margin-bottom: 0;
+}
+
+.note-meta {
+  font-size: 19px;
+  font-weight: 800;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 4px;
+}
+
+.note-author {
+  display: inline-block;
+  background-color: #000000;
+  color: #ffffff;
+  padding: 1px 8px;
+  margin-right: 8px;
+}
+
+.note-text {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.4;
+  word-wrap: break-word;
+}
+
+/* ── Bus ETA Cards ── */
+
+.bus-card {
+  border: 3px solid #000000;
+  padding: 14px;
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.bus-card:last-child {
+  margin-bottom: 0;
+}
+
+.bus-left {
+  float: left;
+  width: 60%;
+  padding-right: 12px;
+}
+
+.bus-right {
+  float: right;
+  width: 38%;
+  text-align: right;
+}
+
+.bus-route-row {
+  margin-bottom: 6px;
+}
+
+.route-pill {
+  display: inline-block;
+  background-color: #000000;
+  color: #ffffff;
+  font-size: 36px;
+  font-weight: 900;
+  padding: 4px 14px;
+  min-width: 92px;
+  text-align: center;
+  vertical-align: middle;
+  margin-right: 10px;
+}
+
+.provider-tag {
+  display: inline-block;
+  border: 2px solid #000000;
+  font-size: 18px;
+  font-weight: 800;
+  padding: 2px 8px;
+  vertical-align: middle;
+}
+
+.bus-dest {
+  font-size: 25px;
+  font-weight: 800;
+  margin-top: 4px;
+}
+
+.bus-stop {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.eta-primary {
+  font-size: 42px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.eta-soon-tag {
+  display: inline-block;
+  border: 2px solid #000000;
+  padding: 2px 8px;
+  font-size: 18px;
+  font-weight: 900;
+  margin-top: 6px;
+}
+
+.eta-next {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.eta-remark {
+  font-size: 18px;
+  font-weight: 800;
+  margin-top: 6px;
+  text-decoration: underline;
+}
+
+.empty-msg {
+  font-size: 22px;
+  font-weight: 700;
+  padding: 10px 4px;
+}
+
+/* ── Footer ── */
+
+.page-footer {
+  padding: 10px 0 24px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.footer-link {
+  color: #000000;
+  text-decoration: underline;
+}
+
+.footer-sep {
+  margin: 0 10px;
+}
+
+@media (max-width: 640px) {
+  .header-left,
+  .header-right,
+  .bus-left,
+  .bus-right {
+    float: none;
+    width: 100%;
+    text-align: left;
+  }
+
+  .header-right {
+    margin-top: 12px;
+  }
+
+  .bus-right {
+    margin-top: 12px;
+    border-top: 2px solid #000000;
+    padding-top: 10px;
+  }
+
+  .panel-header-meta {
+    float: none;
+    display: block;
+    margin-top: 4px;
+  }
+}
