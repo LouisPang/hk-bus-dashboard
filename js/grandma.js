@@ -9,8 +9,8 @@
    */
   var GRANDMA_CONFIG = {
     placeLabel: '屋企附近',
-    lat: 22.3193,
-    lng: 114.1694,
+    lat: 22.3775,
+    lng: 114.1362,
     refreshIntervalMs: 45000,
     notesRefreshIntervalMs: 60000,
     notesApiUrl: 'https://tight-meadow-e6e3.pangshuntak12493.workers.dev/notes',
@@ -94,6 +94,63 @@
     return override ? override : GRANDMA_CONFIG.notesApiUrl;
   }
 
+  function getPinnedRouteApiUrl() {
+    var notesUrl = getNotesApiUrl();
+    if (!notesUrl) return '';
+    var qIdx = notesUrl.indexOf('?');
+    var base = qIdx === -1 ? notesUrl : notesUrl.slice(0, qIdx);
+    var query = qIdx === -1 ? '' : notesUrl.slice(qIdx);
+    if (base.slice(-1) === '/') base = base.slice(0, -1);
+    if (base.slice(-6) === '/notes') {
+      return base.slice(0, -6) + '/pinned-route' + query;
+    }
+    return base + '/pinned-route' + query;
+  }
+
+  var remotePinnedRoute = null;
+
+  function makeRouteKey(cfg) {
+    return [
+      String(cfg.provider || 'kmb').toLowerCase(),
+      String(cfg.route || '').toUpperCase(),
+      String(cfg.stopId || ''),
+      String(cfg.dir || '').toUpperCase()
+    ].join('|');
+  }
+
+  function getMergedRoutes() {
+    var localRoutes = getActiveRoutes();
+    var merged = [];
+    var seen = {};
+    var i;
+
+    if (remotePinnedRoute && remotePinnedRoute.route && remotePinnedRoute.stopId) {
+      var pinnedCopy = {
+        provider: remotePinnedRoute.provider || 'kmb',
+        route: remotePinnedRoute.route,
+        stopId: remotePinnedRoute.stopId,
+        stopName: remotePinnedRoute.stopName || remotePinnedRoute.stopId,
+        dest: remotePinnedRoute.dest || '',
+        serviceType: remotePinnedRoute.serviceType || 1,
+        dir: remotePinnedRoute.dir || '',
+        isPinned: true
+      };
+      seen[makeRouteKey(pinnedCopy)] = true;
+      merged.push(pinnedCopy);
+    }
+
+    for (i = 0; i < localRoutes.length; i++) {
+      var r = localRoutes[i];
+      if (!r || !r.route || !r.stopId) continue;
+      var k = makeRouteKey(r);
+      if (seen[k]) continue;
+      seen[k] = true;
+      merged.push(r);
+    }
+
+    return merged;
+  }
+
   function getActiveRoutes() {
     if (GRANDMA_CONFIG.routes && GRANDMA_CONFIG.routes.length > 0) {
       return GRANDMA_CONFIG.routes;
@@ -104,7 +161,7 @@
         var parsed = JSON.parse(raw);
         if (parsed && parsed.length > 0) return parsed;
       }
-    } catch (e) {}
+    } catch (e) { }
     return [];
   }
 
@@ -116,7 +173,7 @@
       done = true;
       try {
         xhr.abort();
-      } catch (e) {}
+      } catch (e) { }
       callback(new Error('timeout'), null);
     }, timeoutMs || 9000);
 
@@ -445,6 +502,7 @@
         '<div class="bus-route-row">' +
         '<span class="route-pill">' + escapeHtml(String(cfg.route || '').toUpperCase()) + '</span>' +
         '<span class="provider-tag">' + escapeHtml(getProviderLabel(cfg.provider)) + '</span>' +
+        (cfg.isPinned ? ' <span class="provider-tag">遙距置頂</span>' : '') +
         '</div>' +
         '<div class="bus-dest">往 ' + escapeHtml(dest) + '</div>' +
         '<div class="bus-stop">車站：' + escapeHtml(cfg.stopName || cfg.stopId) + '</div>' +
@@ -462,8 +520,25 @@
     if (busStatusEl) busStatusEl.textContent = '每 45 秒自動更新';
   }
 
+  function fetchPinnedAndRefreshBuses() {
+    var pinnedUrl = getPinnedRouteApiUrl();
+    if (!pinnedUrl) {
+      refreshBusesFromList(getMergedRoutes());
+      return;
+    }
+    httpGetJson(pinnedUrl, 6000, function (err, json) {
+      if (!err && json) {
+        remotePinnedRoute = (json.route && json.route.route && json.route.stopId) ? json.route : null;
+      }
+      refreshBusesFromList(getMergedRoutes());
+    });
+  }
+
   function refreshBuses() {
-    var routes = getActiveRoutes();
+    fetchPinnedAndRefreshBuses();
+  }
+
+  function refreshBusesFromList(routes) {
     if (!routes.length) {
       renderBusCards([]);
       setLastRefreshTime();

@@ -209,30 +209,37 @@
     </section>
 
     <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 style="margin-bottom:0;">置頂巴士路線（每次 1 條）</h2>
+        <button id="reload-pinned-btn" type="button" class="btn btn-secondary btn-small">重新讀取</button>
+      </div>
+      <div id="pinned-route-box" style="margin-bottom:12px;">讀取中...</div>
+      <div id="pinned-status" class="status-banner" style="margin-top:0;margin-bottom:10px;"></div>
+
+      <div style="font-size:0.9rem;font-weight:700;margin-bottom:6px;">搜尋並置頂新路線車站</div>
+      <div class="row-2">
+        <div>
+          <label for="lookup-provider">巴士公司</label>
+          <select id="lookup-provider">
+            <option value="kmb">九巴 / 龍運 (KMB/LWB)</option>
+            <option value="ctb">城巴 (CTB)</option>
+          </select>
+        </div>
+        <div>
+          <label for="lookup-route">路線號碼</label>
+          <input id="lookup-route" type="text" placeholder="例如：38B / 1A / 968" />
+        </div>
+      </div>
+      <button id="lookup-btn" type="button" class="btn btn-secondary">查詢路線車站</button>
+      <div id="lookup-results"></div>
+      <pre id="copied-snippet" style="display:none;"></pre>
+    </section>
+
+    <section class="card">
       <details>
-        <summary>進階設定 &amp; 婆婆巴士站點查詢工具</summary>
+        <summary>進階設定</summary>
         <label for="worker-url">Cloudflare Worker Notes API 網址</label>
         <input id="worker-url" type="url" />
-
-        <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
-
-        <div style="font-size:0.9rem;font-weight:700;margin-bottom:6px;">查詢巴士站點編號 (複製貼到 js/grandma.js)</div>
-        <div class="row-2">
-          <div>
-            <label for="lookup-provider">巴士公司</label>
-            <select id="lookup-provider">
-              <option value="kmb">九巴 / 龍運 (KMB/LWB)</option>
-              <option value="ctb">城巴 (CTB)</option>
-            </select>
-          </div>
-          <div>
-            <label for="lookup-route">路線號碼</label>
-            <input id="lookup-route" type="text" placeholder="例如：1A / 271 / 968" />
-          </div>
-        </div>
-        <button id="lookup-btn" type="button" class="btn btn-secondary">查詢路線車站</button>
-        <div id="lookup-results"></div>
-        <pre id="copied-snippet" style="display:none;"></pre>
       </details>
     </section>
   </div>

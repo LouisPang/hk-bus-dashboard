@@ -22,6 +22,9 @@ const lookupRoute = document.getElementById('lookup-route');
 const lookupBtn = document.getElementById('lookup-btn');
 const lookupResults = document.getElementById('lookup-results');
 const copiedSnippet = document.getElementById('copied-snippet');
+const pinnedRouteBox = document.getElementById('pinned-route-box');
+const pinnedStatusEl = document.getElementById('pinned-status');
+const reloadPinnedBtn = document.getElementById('reload-pinned-btn');
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -35,6 +38,18 @@ function escapeHtml(value) {
 function getApiUrl() {
   const val = (workerUrlInput?.value || '').trim();
   return val || DEFAULT_NOTES_API_URL;
+}
+
+function getPinnedRouteUrl() {
+  return getApiUrl().replace(/\/notes\/?(\?.*)?$/, '/pinned-route$1');
+}
+
+function setPinnedStatus(msg, isError = false) {
+  if (!pinnedStatusEl) return;
+  pinnedStatusEl.textContent = msg;
+  pinnedStatusEl.className = `status-banner ${isError ? 'err' : 'ok'}`;
+  pinnedStatusEl.style.marginTop = '0';
+  pinnedStatusEl.style.marginBottom = '10px';
 }
 
 function setStatus(msg, isError = false) {
@@ -173,6 +188,105 @@ async function deleteNote(id) {
   }
 }
 
+function renderPinnedRoute(route) {
+  if (!pinnedRouteBox) return;
+  if (!route || !route.route || !route.stopId) {
+    pinnedRouteBox.innerHTML =
+      '<div style="color:var(--sub);font-size:0.9rem;">目前沒有遙距置頂路線。</div>';
+    return;
+  }
+  const providerLabel =
+    route.provider === 'ctb'
+      ? '城巴'
+      : route.provider === 'lwb'
+        ? '龍運'
+        : '九巴';
+  pinnedRouteBox.innerHTML = `
+    <div class="note-row">
+      <div>
+        <div class="note-meta">${escapeHtml(providerLabel)} · 更新於 ${escapeHtml(formatTime(route.updatedAt))}</div>
+        <div class="note-body">${escapeHtml(route.route)} 往 ${escapeHtml(route.dest || '---')}</div>
+        <div class="stop-result-sub">車站：${escapeHtml(route.stopName || route.stopId)} (${escapeHtml(route.stopId)})</div>
+      </div>
+      <button type="button" id="unpin-route-btn" class="btn btn-danger btn-small">取消置頂</button>
+    </div>
+  `;
+  const unpinBtn = document.getElementById('unpin-route-btn');
+  if (unpinBtn) unpinBtn.addEventListener('click', unpinRoute);
+}
+
+async function loadPinnedRoute() {
+  if (!pinnedRouteBox) return;
+  pinnedRouteBox.innerHTML =
+    '<div style="color:var(--sub);font-size:0.9rem;">讀取中...</div>';
+  try {
+    const res = await fetch(getPinnedRouteUrl(), { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    renderPinnedRoute(json.route || null);
+  } catch (err) {
+    pinnedRouteBox.innerHTML = `<div style="color:var(--danger);font-size:0.9rem;">未能讀取置頂路線 (${escapeHtml(err.message)})。請確認 Worker 已更新 /pinned-route 路由。</div>`;
+  }
+}
+
+async function pinRouteToGrandma(item) {
+  const pin = pinInput.value.trim();
+  if (!pin) {
+    setPinnedStatus('置頂路線前請先輸入上方的家庭密碼 (PIN)。', true);
+    return;
+  }
+  persistSettings();
+  setPinnedStatus('正在置頂路線...');
+
+  try {
+    const res = await fetch(getPinnedRouteUrl(), {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Family-Pin': pin
+      },
+      body: JSON.stringify({
+        provider: item.provider,
+        route: item.route,
+        stopId: item.stopId,
+        stopName: item.stopName,
+        dest: item.dest,
+        serviceType: item.serviceType || 1,
+        dir: item.dir || ''
+      })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    setPinnedStatus(`已將 ${item.route} (${item.stopName}) 置頂到婆婆畫面！`);
+    renderPinnedRoute(json.route || null);
+  } catch (err) {
+    setPinnedStatus(`置頂失敗：${err.message}`, true);
+  }
+}
+
+async function unpinRoute() {
+  const pin = pinInput.value.trim();
+  if (!pin) {
+    setPinnedStatus('取消置頂前請先輸入上方的家庭密碼 (PIN)。', true);
+    return;
+  }
+  persistSettings();
+  setPinnedStatus('正在取消置頂...');
+
+  try {
+    const res = await fetch(getPinnedRouteUrl(), {
+      method: 'DELETE',
+      headers: { 'X-Family-Pin': pin }
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    setPinnedStatus('已取消置頂路線。');
+    renderPinnedRoute(null);
+  } catch (err) {
+    setPinnedStatus(`取消失敗：${err.message}`, true);
+  }
+}
+
 async function lookupRouteStops() {
   const provider = lookupProvider.value;
   const route = lookupRoute.value.trim().toUpperCase();
@@ -287,11 +401,21 @@ async function lookupRouteStops() {
             <div><b>${escapeHtml(e.stopName)}</b> (第 ${escapeHtml(e.seq)} 站)</div>
             <div class="stop-result-sub">往 ${escapeHtml(e.dest || '---')} · stopId: ${escapeHtml(e.stopId)}</div>
           </div>
-          <button type="button" class="btn btn-secondary btn-small" data-pick-idx="${idx}">產生設定</button>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" class="btn btn-small" style="margin-top:0;" data-pin-idx="${idx}">置頂給婆婆</button>
+            <button type="button" class="btn btn-secondary btn-small" data-pick-idx="${idx}">複製</button>
+          </div>
         </div>
       `
       )
       .join('');
+
+    lookupResults.querySelectorAll('[data-pin-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = entries[Number(btn.dataset.pinIdx)];
+        pinRouteToGrandma(item);
+      });
+    });
 
     lookupResults.querySelectorAll('[data-pick-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -330,11 +454,14 @@ activeNotesEl.addEventListener('click', (e) => {
 
 sendBtn.addEventListener('click', sendNote);
 reloadNotesBtn.addEventListener('click', loadNotes);
+if (reloadPinnedBtn) reloadPinnedBtn.addEventListener('click', loadPinnedRoute);
 workerUrlInput.addEventListener('change', () => {
   persistSettings();
   loadNotes();
+  loadPinnedRoute();
 });
 lookupBtn.addEventListener('click', lookupRouteStops);
 
 restoreSettings();
 loadNotes();
+loadPinnedRoute();
