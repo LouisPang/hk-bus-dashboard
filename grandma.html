@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>婆婆巴士及天氣板</title>
+  <title>嫲嫲巴士及天氣板</title>
   <link rel="stylesheet" href="css/grandma.css" />
 </head>
 <body>
   <div class="page-wrap">
     <header class="top-header">
       <div class="header-left">
-        <h1 class="page-title">婆婆出門資訊板</h1>
+        <h1 class="page-title">嫲嫲出門資訊板</h1>
         <div class="date-row">
           <span id="grandma-place" class="place-badge">屋企附近</span>
           <span id="grandma-date" class="date-text">載入日期中...</span>
@@ -23,32 +23,38 @@
       </div>
     </header>
 
-    <section class="panel weather-panel" aria-label="天氣資訊">
-      <div class="panel-header">今日天氣</div>
-      <div class="panel-body">
-        <div id="weather-main" class="weather-main">天氣資料載入中...</div>
-        <div id="weather-warning" class="weather-warning hidden"></div>
-        <div id="weather-advice" class="weather-advice"></div>
-      </div>
-    </section>
+    <div class="top-panels-row">
+      <section class="panel weather-panel" aria-label="天氣資訊">
+        <div class="panel-header">
+          <span>今日天氣</span>
+          <span id="weather-station" class="panel-header-meta">天文台</span>
+        </div>
+        <div class="panel-body">
+          <div id="weather-main" class="weather-main">天氣資料載入中...</div>
+          <div id="weather-warning" class="weather-warning hidden"></div>
+          <div id="weather-tip" class="weather-tip"></div>
+          <div id="weather-advice" class="weather-advice"></div>
+        </div>
+      </section>
 
-    <section class="panel notes-panel" aria-label="家人留言">
-      <div class="panel-header">
-        <span>家人留言</span>
-        <span id="notes-status" class="panel-header-meta">載入中...</span>
-      </div>
-      <div id="notes-list" class="panel-body">
-        <div class="empty-msg">正在讀取留言...</div>
-      </div>
-    </section>
+      <section class="panel notes-panel" aria-label="家人留言">
+        <div class="panel-header">
+          <span>家人留言</span>
+          <span id="notes-status" class="panel-header-meta">載入中...</span>
+        </div>
+        <div id="notes-list" class="panel-body">
+          <div class="empty-msg">正在讀取留言...</div>
+        </div>
+      </section>
+    </div>
 
     <section class="panel bus-panel" aria-label="巴士到站時間">
       <div class="panel-header">
-        <span>巴士到站時間</span>
+        <span>巴士到站時間（屋企 300 米內）</span>
         <span id="bus-status" class="panel-header-meta">每 45 秒自動更新</span>
       </div>
       <div id="bus-list" class="panel-body">
-        <div class="empty-msg">正在載入巴士到站時間...</div>
+        <div class="empty-msg">正在載入附近巴士站及到站時間...</div>
       </div>
     </section>
 

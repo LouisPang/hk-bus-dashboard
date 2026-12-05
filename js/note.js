@@ -158,7 +158,7 @@ async function sendNote() {
       throw new Error(json.error || `HTTP ${res.status}`);
     }
     textInput.value = '';
-    setStatus('已發送！婆婆畫面將會自動顯示。');
+    setStatus('已發送！嫲嫲畫面將會自動顯示。');
     renderActiveNotes(json.notes || []);
   } catch (err) {
     setStatus(`發送失敗：${err.message}`, true);
@@ -257,7 +257,7 @@ async function pinRouteToGrandma(item) {
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-    setPinnedStatus(`已將 ${item.route} (${item.stopName}) 置頂到婆婆畫面！`);
+    setPinnedStatus(`已將 ${item.route} (${item.stopName}) 置頂到嫲嫲畫面！`);
     renderPinnedRoute(json.route || null);
   } catch (err) {
     setPinnedStatus(`置頂失敗：${err.message}`, true);
@@ -402,7 +402,7 @@ async function lookupRouteStops() {
             <div class="stop-result-sub">往 ${escapeHtml(e.dest || '---')} · stopId: ${escapeHtml(e.stopId)}</div>
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0;">
-            <button type="button" class="btn btn-small" style="margin-top:0;" data-pin-idx="${idx}">置頂給婆婆</button>
+            <button type="button" class="btn btn-small" style="margin-top:0;" data-pin-idx="${idx}">置頂給嫲嫲</button>
             <button type="button" class="btn btn-secondary btn-small" data-pick-idx="${idx}">複製</button>
           </div>
         </div>
