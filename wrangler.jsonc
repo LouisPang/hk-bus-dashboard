@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tight-meadow-e6e3",
+  "main": "worker/notes-worker.js",
+  "compatibility_date": "2025-04-01",
+  "kv_namespaces": [
+    {
+      "binding": "NOTES_KV",
+      "id": "e41b48e0a9b347f4bf2cc703c51b5b37"
+    }
+  ]
+}

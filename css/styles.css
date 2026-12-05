@@ -180,7 +180,8 @@
       flex-wrap: wrap;
     }
 
-    .mode-button {
+    .mode-button,
+    .mode-link {
       border: none;
       background: transparent;
       color: var(--text);
@@ -191,6 +192,19 @@
       min-width: 100px;
       transition: 0.2s ease;
       cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mode-link {
+      color: var(--subtext);
+    }
+
+    .mode-link:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
     }
 
     .mode-button.active {
